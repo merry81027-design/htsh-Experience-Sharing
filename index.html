@@ -317,6 +317,28 @@
     return isEmpty(v) ? "" : String(v).trim();
   }
 
+  // ---------- 將個人申請表單中的「特殊選才」辨識為獨立入學管道 ----------
+  // 特殊選才沿用個人申請表單，因此透過新增題目的答案辨識，不必另開一份表單。
+  // 建議新題目標題包含「申請類型」、「申請管道」、「分享類型」或「入學方式」等字詞，
+  // 選項請使用「個人申請」與「特殊選才」。舊資料沒有此欄位時，仍維持原本的個人申請分類。
+  const SPECIAL_SELECTION_HEADER_HINTS = /特殊選才|申請類型|申請管道|申請方式|入學方式|入學管道|升學方式|升學管道|分享類型|分享方式|分享管道|選擇.*(申請|選才)|(申請|選才).*選擇/;
+
+  function isSpecialSelectionRecord(item) {
+    if (!item || typeof item !== "object") return false;
+    return Object.entries(item).some(([header, answer]) => {
+      if (header === K.channel || isEmpty(answer)) return false;
+      const headerText = String(header).trim();
+      const answerText = String(answer).trim();
+      return SPECIAL_SELECTION_HEADER_HINTS.test(headerText) &&
+        answerText.length <= 40 && answerText.includes("特殊選才");
+    });
+  }
+
+  function getChannel(item) {
+    if (isSpecialSelectionRecord(item)) return "特殊選才";
+    return val(item, K.channel);
+  }
+
 // ==================== Google 登入 ====================
 
 const googleLoginBtn = document.getElementById("googleLoginBtn");
@@ -525,10 +547,24 @@ checkAuth();
     const selectedChannel = filterChannel.value;
     const channels = new Set();
     data.forEach((item) => {
-      const c = val(item, K.channel);
+      const c = getChannel(item);
       if (c) channels.add(c);
     });
-    const channelList = Array.from(channels).sort();
+
+    // 即使尚未有人提交特殊選才經驗，也先顯示選項，方便學生查找。
+    channels.add("特殊選才");
+
+    const channelOrder = ["繁星推薦", "個人申請", "個申", "特殊選才"];
+    const channelList = Array.from(channels).sort((a, b) => {
+      const ai = channelOrder.indexOf(a);
+      const bi = channelOrder.indexOf(b);
+      if (ai !== -1 || bi !== -1) {
+        if (ai === -1) return 1;
+        if (bi === -1) return -1;
+        return ai - bi;
+      }
+      return a.localeCompare(b, "zh-Hant");
+    });
     fillSelect(filterChannel, channelList, "全部入學管道");
     if (channelList.includes(selectedChannel)) filterChannel.value = selectedChannel;
   }
@@ -604,7 +640,7 @@ checkAuth();
       const department = val(item, K.department).toLowerCase();
       const matchKw = !kw || school.indexOf(kw) !== -1 || group.indexOf(kw) !== -1 ||
         groupCategory.indexOf(kw) !== -1 || department.indexOf(kw) !== -1;
-      const matchCh = !ch || val(item, K.channel) === ch;
+      const matchCh = !ch || getChannel(item) === ch;
       // 學群分類欄位可能為多重學群（例如 "資訊學群,管理學群"），採用「包含」比對而非完全相等
       const matchGrp = !grp || val(item, K.groupCategory).indexOf(grp) !== -1;
       // 繁星類群：單一值欄位，採完全相等比對
@@ -676,10 +712,11 @@ checkAuth();
   function renderCard(item, idx) {
     const school = val(item, K.school) || "校系未提供";
     const department = val(item, K.department) || "未提供科系";
-    const channel = val(item, K.channel) || "未提供";
+    const channel = getChannel(item) || "未提供";
     const year = val(item, K.year);
     const rank = val(item, K.rank);
-    const isApply = channel.indexOf("申請") !== -1;
+    // 特殊選才沿用個人申請表單內容，因此卡片呈現方式與個人申請相同。
+    const isApply = channel.indexOf("申請") !== -1 || channel.indexOf("特殊選才") !== -1;
 
     // 學群分類（不含「學群」字樣，可能為多重分類，例如 "資訊,管理"）與繁星學群標籤
     const groupCategoryRaw = val(item, K.groupCategory);
